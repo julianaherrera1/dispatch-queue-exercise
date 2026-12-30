@@ -14,6 +14,10 @@ test('the same requestId is independent per workspace', () => {
   assert.notEqual(a.id, b.id);
   assert.deepEqual(replay, a);
   assert.equal(queue.list().length, 2);
+
+  const other = queue.enqueue({ ...base, workspaceId: 'studio-a', requestId: 'r2' });
+  assert.notEqual(other.id, a.id);
+  assert.equal(queue.list().length, 3);
 });
 
 // Error 2
@@ -40,4 +44,34 @@ test('a cancelled job never reaches the publisher', async () => {
 
   assert.deepEqual(published, []);
   assert.equal(queue.list()[0].status, 'cancelled');
+});
+
+// Error 4
+test('rejections are retried up to three attempts without blocking others', async () => {
+  let badCalls = 0;
+  let flakyCalls = 0;
+  const queue = createQueue({
+    dailyLimit: 10,
+    publish: async job => {
+      if (job.requestId === 'bad') { badCalls += 1; throw new Error('rejected'); }
+      if (job.requestId === 'flaky' && ++flakyCalls === 1) throw new Error('temporary');
+    },
+  });
+  const base = { workspaceId: 'a', destination: 'c', scheduledAt: 0 };
+  for (const requestId of ['bad', 'flaky', 'good']) queue.enqueue({ ...base, requestId });
+
+  await queue.processDue(1);
+  assert.deepEqual(queue.list().map(j => j.status), ['queued', 'queued', 'sent']);
+
+  await queue.processDue(2);
+  await queue.processDue(3);
+  await queue.processDue(4);
+  const [bad, flaky] = queue.list();
+
+  assert.equal(bad.status, 'failed');
+  assert.equal(bad.attempts, 3);
+  assert.equal(badCalls, 3);
+  assert.equal(flaky.status, 'sent');
+  assert.equal(flaky.attempts, 2);
+  assert.equal(flaky.lastError, null);
 });

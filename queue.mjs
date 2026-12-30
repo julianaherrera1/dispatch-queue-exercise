@@ -5,7 +5,7 @@ export function createQueue({ dailyLimit, publish }) {
   let nextId = 1;
 
   function enqueue({ workspaceId, requestId, destination, scheduledAt }) {
-    const existing = jobs.find(job => job.workspaceId === workspaceId && job.requestId && requestId);
+        const existing = jobs.find(job => job.workspaceId === workspaceId && job.requestId === requestId);
     if (existing) return { ...existing };
 
     const job = {
@@ -44,15 +44,15 @@ export function createQueue({ dailyLimit, publish }) {
       if (sent >= dailyLimit) return;
 
       job.attempts += 1;
-      try {
+     try {
         await publish({ ...job });
         job.status = 'sent';
         job.sentAt = now;
+        job.lastError = null;
         sent += 1;
       } catch (error) {
         job.lastError = error instanceof Error ? error.message : String(error);
-        if (job.attempts > MAX_ATTEMPTS) job.status = 'failed';
-        throw error;
+        if (job.attempts >= MAX_ATTEMPTS) job.status = 'failed';
       }
     }
   }

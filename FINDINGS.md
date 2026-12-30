@@ -13,3 +13,17 @@
 - **Observed:** nothing was published.
 - **Change:** compare with `<=` instead of `<`.
 - **Why the test catches it:** it checks the exact boundary and the next millisecond.
+
+## 3. Cancelled jobs were published
+- **Reproduce:** enqueue, cancel, then call `processDue`.
+- **Expected:** no publish; status stays `cancelled`.
+- **Observed:** the job was published and marked `sent`.
+- **Change:** only process jobs with status `queued`.
+- **Why the test catches it:** it asserts the publisher is never called.
+
+## 4. Rejections stopped the pass and retries were wrong
+- **Reproduce:** enqueue three due jobs where one is always rejected, one is rejected once and one succeeds, then call `processDue` several times.
+- **Expected:** other jobs still run; a job becomes `failed` after its third failed attempt; a later success clears `lastError`.
+- **Observed:** `processDue` threw on the first rejection, a job needed a fourth failure to become `failed`, and `lastError` was never cleared.
+- **Change:** record the error without rethrowing, use `attempts >= MAX_ATTEMPTS`, and set `lastError = null` on success.
+- **Why the test catches it:** it checks statuses, attempt counts, publisher calls and `lastError` across several passes.
