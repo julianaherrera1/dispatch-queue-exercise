@@ -3,9 +3,12 @@ const MAX_ATTEMPTS = 3;
 export function createQueue({ dailyLimit, publish }) {
   const jobs = [];
   let nextId = 1;
+  let tail = Promise.resolve();
 
   function enqueue({ workspaceId, requestId, destination, scheduledAt }) {
-        const existing = jobs.find(job => job.workspaceId === workspaceId && job.requestId === requestId);
+    const existing = jobs.find(
+      job => job.workspaceId === workspaceId && job.requestId === requestId
+    );
     if (existing) return { ...existing };
 
     const job = {
@@ -34,7 +37,14 @@ export function createQueue({ dailyLimit, publish }) {
     return jobs.map(job => ({ ...job }));
   }
 
-    async function processDue(now) {
+  // Run passes one at a time so overlapping calls cannot collide
+  function processDue(now) {
+    const run = tail.then(() => processPass(now));
+    tail = run.catch(() => {});
+    return run;
+  }
+
+  async function processPass(now) {
     const due = jobs
       .filter(job => job.status === 'queued' && job.scheduledAt <= now)
       .sort((a, b) => a.scheduledAt - b.scheduledAt || Number(a.id) - Number(b.id));
@@ -42,6 +52,9 @@ export function createQueue({ dailyLimit, publish }) {
     const utcDay = time => new Date(time).toISOString().slice(0, 10);
 
     for (const job of due) {
+      // It may have been cancelled while an earlier job was sending
+      if (job.status !== 'queued') continue;
+
       const sentToday = jobs.filter(
         row => row.workspaceId === job.workspaceId &&
           row.status === 'sent' &&
@@ -49,6 +62,7 @@ export function createQueue({ dailyLimit, publish }) {
       ).length;
       if (sentToday >= dailyLimit) continue;
 
+      job.status = 'sending';
       job.attempts += 1;
       try {
         await publish({ ...job });
@@ -57,7 +71,7 @@ export function createQueue({ dailyLimit, publish }) {
         job.lastError = null;
       } catch (error) {
         job.lastError = error instanceof Error ? error.message : String(error);
-        if (job.attempts >= MAX_ATTEMPTS) job.status = 'failed';
+        job.status = job.attempts >= MAX_ATTEMPTS ? 'failed' : 'queued';
       }
     }
   }

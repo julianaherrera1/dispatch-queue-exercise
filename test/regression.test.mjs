@@ -100,3 +100,30 @@ test('the daily limit applies per workspace and per UTC day', async () => {
   await queue.processDue(Date.UTC(2027, 0, 6, 0, 0));
   assert.deepEqual(published, ['a1', 'b1', 'a2']);
 });
+
+// Error 6
+test('overlapping calls publish once, respect the limit and lock sending jobs', async () => {
+  const published = [];
+  let release, markStarted;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const queue = createQueue({
+    dailyLimit: 2,
+    publish: async job => { published.push(job.requestId); markStarted(); await gate; },
+  });
+  const add = requestId =>
+    queue.enqueue({ workspaceId: 'a', requestId, destination: 'c', scheduledAt: 0 });
+  const first = add('r1');
+  const second = add('r2');
+  add('r3');
+
+  const calls = [queue.processDue(1), queue.processDue(1)];
+  await started;
+  assert.equal(queue.list()[0].status, 'sending');
+  assert.equal(queue.cancel(first.id), false);
+  assert.equal(queue.cancel(second.id), true);
+  release();
+  await Promise.all(calls);
+
+  assert.deepEqual(published, ['r1', 'r3']);
+});
