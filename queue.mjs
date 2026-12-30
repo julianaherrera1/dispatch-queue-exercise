@@ -5,7 +5,7 @@ export function createQueue({ dailyLimit, publish }) {
   let nextId = 1;
 
   function enqueue({ workspaceId, requestId, destination, scheduledAt }) {
-    const existing = jobs.find(job => job.requestId === requestId);
+    const existing = jobs.find(job => job.workspaceId === workspaceId && job.requestId && requestId);
     if (existing) return { ...existing };
 
     const job = {
@@ -36,7 +36,7 @@ export function createQueue({ dailyLimit, publish }) {
 
   async function processDue(now) {
     const due = jobs
-      .filter(job => job.status !== 'sent' && job.status !== 'failed' && job.scheduledAt < now)
+      .filter(job => job.status !== 'sent' && job.status !== 'failed' && job.scheduledAt <= now)
       .sort((a, b) => a.scheduledAt - b.scheduledAt || Number(a.id) - Number(b.id));
 
     let sent = jobs.filter(job => job.status === 'sent').length;
