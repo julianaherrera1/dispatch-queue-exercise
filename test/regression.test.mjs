@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createQueue } from '../queue.mjs';
 
+// Error 1
 test('the same requestId is independent per workspace', () => {
   const queue = createQueue({ dailyLimit: 5, publish: async () => {} });
   const base = { requestId: 'r1', destination: 'channel', scheduledAt: 0 };
@@ -15,6 +16,7 @@ test('the same requestId is independent per workspace', () => {
   assert.equal(queue.list().length, 2);
 });
 
+// Error 2
 test('a job scheduled exactly at now is due, a future one is not', async () => {
   const published = [];
   const queue = createQueue({ dailyLimit: 5, publish: async job => published.push(job.requestId) });
@@ -25,4 +27,17 @@ test('a job scheduled exactly at now is due, a future one is not', async () => {
   await queue.processDue(1000);
 
   assert.deepEqual(published, ['exact']);
+});
+
+// Error 3
+test('a cancelled job never reaches the publisher', async () => {
+  const published = [];
+  const queue = createQueue({ dailyLimit: 5, publish: async job => published.push(job.id) });
+  const job = queue.enqueue({ workspaceId: 'a', requestId: 'r', destination: 'c', scheduledAt: 0 });
+
+  queue.cancel(job.id);
+  await queue.processDue(1);
+
+  assert.deepEqual(published, []);
+  assert.equal(queue.list()[0].status, 'cancelled');
 });
