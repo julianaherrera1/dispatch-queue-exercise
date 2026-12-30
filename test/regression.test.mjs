@@ -75,3 +75,28 @@ test('rejections are retried up to three attempts without blocking others', asyn
   assert.equal(flaky.attempts, 2);
   assert.equal(flaky.lastError, null);
 });
+
+// Error 5
+test('the daily limit applies per workspace and per UTC day', async () => {
+  const published = [];
+  const queue = createQueue({
+    dailyLimit: 1,
+    publish: async job => {
+      if (job.requestId === 'bad') throw new Error('rejected');
+      published.push(job.requestId);
+    },
+  });
+  const add = (workspaceId, requestId) =>
+    queue.enqueue({ workspaceId, requestId, destination: 'c', scheduledAt: 0 });
+  add('a', 'bad');
+  add('a', 'a1');
+  add('a', 'a2');
+  add('b', 'b1');
+
+  await queue.processDue(Date.UTC(2027, 0, 5, 23, 58));
+  await queue.processDue(Date.UTC(2027, 0, 5, 23, 59));
+  assert.deepEqual(published, ['a1', 'b1']);
+
+  await queue.processDue(Date.UTC(2027, 0, 6, 0, 0));
+  assert.deepEqual(published, ['a1', 'b1', 'a2']);
+});

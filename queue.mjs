@@ -34,22 +34,27 @@ export function createQueue({ dailyLimit, publish }) {
     return jobs.map(job => ({ ...job }));
   }
 
-  async function processDue(now) {
+    async function processDue(now) {
     const due = jobs
-      .filter(job => job.status === 'queued' && job.scheduledAt <= now) 
+      .filter(job => job.status === 'queued' && job.scheduledAt <= now)
       .sort((a, b) => a.scheduledAt - b.scheduledAt || Number(a.id) - Number(b.id));
 
-    let sent = jobs.filter(job => job.status === 'sent').length;
+    const utcDay = time => new Date(time).toISOString().slice(0, 10);
+
     for (const job of due) {
-      if (sent >= dailyLimit) return;
+      const sentToday = jobs.filter(
+        row => row.workspaceId === job.workspaceId &&
+          row.status === 'sent' &&
+          utcDay(row.sentAt) === utcDay(now)
+      ).length;
+      if (sentToday >= dailyLimit) continue;
 
       job.attempts += 1;
-     try {
+      try {
         await publish({ ...job });
         job.status = 'sent';
         job.sentAt = now;
         job.lastError = null;
-        sent += 1;
       } catch (error) {
         job.lastError = error instanceof Error ? error.message : String(error);
         if (job.attempts >= MAX_ATTEMPTS) job.status = 'failed';

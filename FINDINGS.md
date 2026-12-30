@@ -27,3 +27,10 @@
 - **Observed:** `processDue` threw on the first rejection, a job needed a fourth failure to become `failed`, and `lastError` was never cleared.
 - **Change:** record the error without rethrowing, use `attempts >= MAX_ATTEMPTS`, and set `lastError = null` on success.
 - **Why the test catches it:** it checks statuses, attempt counts, publisher calls and `lastError` across several passes.
+
+## 5. The daily limit was global and never reset
+- **Reproduce:** with `dailyLimit: 1`, queue jobs for two workspaces and process across UTC midnight.
+- **Expected:** each workspace gets one successful publish per UTC day.
+- **Observed:** one successful publish blocked every workspace permanently.
+- **Change:** count sent jobs by workspace and UTC day, and `continue` instead of `return`.
+- **Why the test catches it:** it covers two workspaces, a rejected attempt and the midnight boundary.
